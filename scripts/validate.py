@@ -163,6 +163,61 @@ def split_tools(value: str) -> list[str]:
     return out
 
 
+def case_in_command_substitution(src: str) -> list[int]:
+    """Line numbers of `case` commands written inside $( ... ).
+
+    bash 3.2, which is /bin/sh on macOS, reads the `)` after a case pattern as the end of the
+    command substitution, so the whole script fails to parse. Quotes, comments and $(( )) are
+    skipped; a substitution opened inside double quotes still counts.
+    """
+    hits, stack, i, line, n = [], [], 0, 1, len(src)
+    quote = ""                                  # "", "'" or '"'
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            line += 1
+        if quote == "'":
+            if c == "'":
+                quote = ""
+            i += 1
+            continue
+        if c == "\\":
+            if i + 1 < n and src[i + 1] == "\n":
+                line += 1
+            i += 2
+            continue
+        if src.startswith("$((", i):
+            depth, i = 2, i + 3                 # arithmetic: skip to the matching ))
+            while i < n and depth:
+                depth += {"(": 1, ")": -1}.get(src[i], 0)
+                line += src[i] == "\n"
+                i += 1
+            continue
+        if src.startswith("$(", i):
+            stack.append(quote)
+            quote = ""
+            i += 2
+            continue
+        if quote == '"':
+            if c == '"':
+                quote = ""
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or src[i - 1] in " \t\n;"):
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        elif c == ")" and stack:
+            quote = stack.pop()
+        elif stack and src.startswith("case", i) and (i == 0 or src[i - 1] in " \t\n;(|&") \
+                and (i + 4 == n or src[i + 4] in " \t\n"):
+            hits.append(line)
+        i += 1
+    return hits
+
+
 # ---------------------------------------------------------------- inventory
 skill_files = sorted(ROOT.glob("skills/*/*/SKILL.md"))
 skills = {f.parent.name: f for f in skill_files}
@@ -397,6 +452,10 @@ try:
     for s in sorted((ROOT / "hooks").glob("*/*.sh")):
         if s.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash"):
             err(f"{rel(s)} requires bash; hooks must be POSIX sh")
+    for s in sorted(list((ROOT / "hooks").glob("*.sh")) + list((ROOT / "hooks").glob("*/*.sh"))):
+        for line in case_in_command_substitution(s.read_text(encoding="utf-8")):
+            err(f"{rel(s)}:{line}: `case` inside $( ... ); macOS /bin/sh (bash 3.2) cannot parse it, "
+                "move the code into a function")
     for s in hook_scripts:
         (ok if s.name in wired else err)(f"hook script {s.name} {'is wired' if s.name in wired else 'is not wired in hooks.json'}")
         if s.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash"):

@@ -85,22 +85,26 @@ lfs_ready() {
   [ -n "$(gf_git config --get filter.lfs.process)" ] || [ -n "$(gf_git config --get filter.lfs.clean)" ]
 }
 
+# Large files this command would stage, other than those already reported from the index.
+# Kept in a function: bash 3.2 (macOS /bin/sh) cannot parse a `case` inside $( ... ).
+pending_large() {
+  pending_paths | while IFS= read -r f; do
+    [ -f "$_top/$f" ] && [ ! -L "$_top/$f" ] || continue
+    size=$(wc -c < "$_top/$f" 2>/dev/null | tr -d ' ')
+    [ -n "$size" ] && [ "$size" -ge "$LIMIT" ] || continue
+    case "
+$STAGED" in *"
+$f ("*) continue ;; esac
+    if git -C "$_top" check-attr filter -- "$f" 2>/dev/null | grep -q 'filter: lfs$' && lfs_ready; then continue; fi
+    printf '%s (%s MB, staged by this command)\n' "$f" "$((size / 1024 / 1024))"
+  done
+}
+
 if [ "${GAMEFORGE_ALLOW_LARGE_FILES:-0}" != 1 ]; then
   STAGED=$(GF_LARGE_LIST=1 GAMEFORGE_LFS_THRESHOLD_MB=$LIMIT_MB sh "$GF_PLUGIN/hooks/git/large-files.sh" 2>/dev/null)
   PENDING=""
   _top=$(gf_git rev-parse --show-toplevel)
-  if [ -n "$_top" ]; then
-    PENDING=$(pending_paths | while IFS= read -r f; do
-      [ -f "$_top/$f" ] && [ ! -L "$_top/$f" ] || continue
-      size=$(wc -c < "$_top/$f" 2>/dev/null | tr -d ' ')
-      [ -n "$size" ] && [ "$size" -ge "$LIMIT" ] || continue
-      case "
-$STAGED" in *"
-$f ("*) continue ;; esac                    # already reported from the index
-      if git -C "$_top" check-attr filter -- "$f" 2>/dev/null | grep -q 'filter: lfs$' && lfs_ready; then continue; fi
-      printf '%s (%s MB, staged by this command)\n' "$f" "$((size / 1024 / 1024))"
-    done)
-  fi
+  [ -n "$_top" ] && PENDING=$(pending_large)
   BIG=$(printf '%s\n%s\n' "$STAGED" "$PENDING" | sed '/^$/d')
   if [ -n "$BIG" ]; then
     gf_pretool_decision deny "GameForge: this commit would put files of ${LIMIT_MB} MB or more into history as raw blobs, not Git LFS pointers:

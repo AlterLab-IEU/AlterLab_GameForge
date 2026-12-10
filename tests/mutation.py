@@ -88,6 +88,10 @@ MUTATIONS = [
      replace("SECURITY.md", "| `game-ux-designer` | `npm run`, `npx playwright` | npm scripts and test files are project code |\n", "")),
     ("starter-allows-switch", "validate", "the team starter pre-approving git switch",
      replace("starters/claude-config/settings.json", '"Bash(git add *)",', '"Bash(git add *)",\n      "Bash(git switch *)",')),
+    ("case-in-substitution", "validate", "a hook with a `case` inside $( ... ), which macOS /bin/sh cannot parse",
+     replace("hooks/validate-commit.sh", "  [ -n \"$_top\" ] && PENDING=$(pending_large)\n",
+             "  [ -n \"$_top\" ] && PENDING=$(pending_paths | while IFS= read -r f; do\n"
+             "    case \"$f\" in *.tmp) continue ;; esac\n    printf '%s\\n' \"$f\"\n  done)\n")),
 ]
 
 

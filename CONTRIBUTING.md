@@ -175,7 +175,8 @@ Never use `@docs/...`; that import syntax only works in a CLAUDE.md.
 4. **Check the cost:** after installing locally, `claude plugin details gameforge` shows the always-on
    and on-invoke token cost of each skill.
 5. **Hooks:** add a case to `tests/hooks.test.sh` for any behaviour change. Hooks must parse under
-   `dash` and stay silent outside game projects.
+   `dash` and under bash 3.2 (macOS `/bin/sh`, so no `case` inside `$( ... )`), and stay silent
+   outside game projects.
 
 ---
 

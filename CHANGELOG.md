@@ -83,6 +83,13 @@ Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
 - `engine_path` in `.gameforge/project.json`; `GF_TEST_PARSERS` to run the hook suite under one
   parser.
 
+### Fixed (macOS)
+
+- **`validate-commit` parses under bash 3.2.** macOS runs hooks with `/bin/sh`, which is bash 3.2,
+  and bash 3.2 cannot parse a `case` inside `$( ... )`. The new pending-file check had one, so on a
+  Mac every `git commit` Claude ran failed with a syntax error. The check now lives in a function,
+  and `scripts/validate.py` rejects a `case` inside a command substitution in any hook.
+
 ### Fixed (Windows)
 
 - **Symlink tests need real symlinks.** Git for Windows turns `ln -s` into a copy, so the new
