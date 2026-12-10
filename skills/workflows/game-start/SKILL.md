@@ -7,7 +7,7 @@ description: >
   "set up my project", "initialize GameForge". Not for finding an idea (use game-brainstorm).
 argument-hint: "[engine: godot|unity|unreal|threejs|web2d] [working title]"
 effort: high
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git init *), Bash(git lfs *), Bash(git status *), Bash(git log *), Bash(git rev-parse *), Bash(mkdir *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git init *), Bash(git lfs *), Bash(git status *), Bash(git log *), Bash(git rev-parse *), Bash(git config --get *), Bash(mkdir *), Bash(chmod +x .git/hooks/pre-commit), Bash(chmod +x .gameforge/hooks/large-files.sh)
 ---
 
 # AlterLab GameForge -- Project Setup and Onboarding
@@ -61,6 +61,7 @@ Gather silently before saying anything:
 | Unreal | Glob `*.uproject`; read `EngineAssociation` | engine `unreal` |
 | Web | Read `package.json` dependencies: `three`, `@react-three/fiber`, `@babylonjs/core`, `playcanvas`, `phaser`, `pixi.js`, `kaplay`, `excalibur` | engine id from the table below |
 | Other | `Cargo.toml` with `bevy`, `*.yyp` (GameMaker), `game.project` (Defold), `main.lua` + `conf.lua` (LOVE) | `bevy` or `other` |
+| Engine folder | Where the engine file above sits. At the root: nothing to record. In a subfolder (`godot/project.godot`, `client/package.json`): that folder | `engine_path` |
 | Git | `git rev-parse --is-inside-work-tree`, `git status --short`, `git log --oneline -5` | History, dirty files |
 | LFS | Read `.gitattributes`; `git lfs version` | LFS installed / tracked |
 | Docs and code | Glob `design/**`, `docs/**`, `src/**`, `scripts/**`, `Source/**`, `Assets/Scripts/**`, `tests/**` | Project state |
@@ -122,6 +123,7 @@ state hooks (pre-compact snapshot, recovery note, session and agent logs).
   "name": "Ember Drift",
   "engine": "godot",
   "engine_version": "4.7",
+  "engine_path": ".",
   "phase": "concept",
   "pillars": [],
   "commit_convention": "conventional",
@@ -132,8 +134,9 @@ state hooks (pre-compact snapshot, recovery note, session and agent logs).
 | Key | Values | Read by |
 |---|---|---|
 | `name` | Working title | skills |
-| `engine` | `godot`, `unity`, `unreal`, `threejs`, `r3f`, `babylon`, `playcanvas`, `phaser`, `pixi`, `kaplay`, `excalibur`, `bevy`, `other` | skills |
-| `engine_version` | Major.minor you detected, e.g. `"4.7"`, `"6.3"`, `"5.8"`, `"r187"` | skills |
+| `engine` | `godot`, `unity`, `unreal`, `threejs`, `r3f`, `babylon`, `playcanvas`, `phaser`, `pixi`, `kaplay`, `excalibur`, `bevy`, `other` | skills, session briefing (routing before engine files exist) |
+| `engine_version` | Major.minor you detected, e.g. `"4.7"`, `"6.3"`, `"5.8"`, `"r187"` | skills, session briefing |
+| `engine_path` | Folder of the engine project relative to the project root (where `.gameforge/` lives): `"."`, or e.g. `"godot"` when the repo holds `godot/project.godot` | hooks (engine detection, specialist routing, protected paths), skills |
 | `phase` | `concept`, `pre-production`, `prototype`, `vertical-slice`, `production`, `polish`, `release`, `post-launch` | session briefing, skills |
 | `pillars` | 3-5 short phrases; leave `[]` until `/gameforge:game-brainstorm` or `/gameforge:game-creative-director` defines them | creative director, design review |
 | `commit_convention` | `conventional` (default), `gameforge`, `off` | commit hook |
@@ -194,8 +197,10 @@ production/session-logs/
 ### 2d. Optional `.claude/settings.json`
 
 If the user said yes, use `${CLAUDE_PLUGIN_ROOT}/starters/claude-config/settings.json`. It enables the
-GameForge marketplace and plugin, allows read-only git and `git lfs track`, asks before push, merge
-and rebase, and denies force-push, `reset --hard`, `rm -rf` and reading `.env` or keystores. If a
+GameForge marketplace and plugin, allows `git add`, `git commit` and `git lfs track` (read-only git
+needs no rule), asks before push, merge, rebase, checkout, stash, restore, tag, branch deletion and
+`--no-verify`, and denies force-push, `reset --hard`, `git clean`, discarding work with `git switch`
+or `git checkout -f`, `rm -rf` and reading `.env` or keystores. If a
 settings file exists, merge key by key: union the `allow`/`ask`/`deny` arrays, never remove a user
 rule, and never move a user's `deny` into `allow`.
 
@@ -209,6 +214,21 @@ rule, and never move a user's `deny` into `allow`.
    system package) and continue; the commit hook will still block non-LFS files at or above
    `lfs_threshold_mb`. If present: `git lfs install --local`, merge the engine's `.gitattributes`
    block, then verify with `git lfs track` (lists patterns).
+4. **Large-file pre-commit guard.** Copy `${CLAUDE_PLUGIN_ROOT}/hooks/git/large-files.sh` to
+   `.gameforge/hooks/large-files.sh` unchanged (committed, so teammates get it) and run
+   `chmod +x .gameforge/hooks/large-files.sh`. It blocks commits that stage raw blobs at or above
+   `lfs_threshold_mb`, including commits made outside Claude Code. Then wire it, never replacing
+   anything:
+   - `git config --get core.hooksPath` prints nothing and `.git/hooks/pre-commit` does not exist:
+     write `.git/hooks/pre-commit` with the two lines below and `chmod +x .git/hooks/pre-commit`.
+     ```sh
+     #!/bin/sh
+     f="$(git rev-parse --show-toplevel)/.gameforge/hooks/large-files.sh"; [ -f "$f" ] && exec sh "$f"; exit 0
+     ```
+   - Otherwise a hook manager or an existing hook owns `pre-commit` (husky, lefthook, the
+     pre-commit framework, a custom script). Do not touch it; give the user the one line to add,
+     `sh .gameforge/hooks/large-files.sh`, and record it in the report as "not wired".
+   `.git/hooks/` is not versioned: each clone wires it once (re-running this skill does it).
 
 | Engine | LFS policy in one line |
 |---|---|
@@ -315,6 +335,7 @@ command, and tell me what is broken before changing anything."
 | .claude/settings.json | installed / merged / skipped | |
 | Git | initialized / existing ([branch], [N] commits) | |
 | Git LFS | tracking [patterns] / not installed | threshold [20] MB |
+| Large-file pre-commit guard | wired / not wired (existing hook manager) | `.gameforge/hooks/large-files.sh` |
 | Agent setup | [Playwright MCP, godot-mcp, Unity plugin...] | localhost only: [yes] |
 | Check command | `[npm run build && npx playwright test]` | ran: [pass/fail/not yet] |
 
@@ -335,7 +356,7 @@ command, and tell me what is broken before changing anything."
 ## Quality Criteria
 
 - The detected state and engine match reality; nothing was assumed that could have been read.
-- `.gameforge/project.json` is valid JSON with all seven keys and allowed values.
+- `.gameforge/project.json` is valid JSON with all eight keys and allowed values; `engine_path` names the folder that holds the engine project.
 - `production/session-state/` and `production/session-logs/` are ignored by git.
 - No existing file lost a line; every merge is listed in the report.
 - Git LFS covers the engine's binary formats, or the report says why not.
