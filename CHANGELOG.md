@@ -24,6 +24,9 @@ Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
   the command (`hooks/lib/git-intent.awk`) to check the working-tree files it will stage first, and
   asks before `--no-verify`. `/gameforge:game-start` installs the same check as a git `pre-commit`
   hook (`hooks/git/large-files.sh`), so commits made outside Claude Code are covered too.
+  Its fix-it advice is `git add --renormalize <file>`, which works for a new file staged before
+  `git lfs track`; `git rm --cached` refuses that case. The copied guard is pinned to LF in the
+  project's `.gitattributes`, so a Windows teammate's checkout keeps working.
 - **Team starter permissions match their description.** `starters/claude-config/settings.json`
   pre-approved `git switch` and `git branch` (which can discard work and delete branches) and
   `git diff`/`log`/`show` (which can write files with `--output`) under a "read-only" label. It now

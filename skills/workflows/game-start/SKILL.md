@@ -215,8 +215,9 @@ rule, and never move a user's `deny` into `allow`.
    `lfs_threshold_mb`. If present: `git lfs install --local`, merge the engine's `.gitattributes`
    block, then verify with `git lfs track` (lists patterns).
 4. **Large-file pre-commit guard.** Copy `${CLAUDE_PLUGIN_ROOT}/hooks/git/large-files.sh` to
-   `.gameforge/hooks/large-files.sh` unchanged (committed, so teammates get it) and run
-   `chmod +x .gameforge/hooks/large-files.sh`. It blocks commits that stage raw blobs at or above
+   `.gameforge/hooks/large-files.sh` unchanged (committed, so teammates get it), run
+   `chmod +x .gameforge/hooks/large-files.sh`, and add `.gameforge/hooks/*.sh text eol=lf` to
+   `.gitattributes` (a CRLF checkout on Windows would break every commit through the hook). It blocks commits that stage raw blobs at or above
    `lfs_threshold_mb`, including commits made outside Claude Code. Then wire it, never replacing
    anything:
    - `git config --get core.hooksPath` prints nothing and `.git/hooks/pre-commit` does not exist:

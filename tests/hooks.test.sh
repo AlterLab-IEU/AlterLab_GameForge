@@ -188,6 +188,15 @@ for MODE in ${GF_TEST_PARSERS:-full python fallback}; do
   expect_decision "validate-commit: still blocks a raw blob staged before LFS tracking" "$(run_hook $MODE validate-commit.sh "$d2" "$(commit_ev 'git commit -m "feat: add cinematic"')")" deny
   git -C "$d2" rm -q -f --cached cinematic.bin; lfs_ptr "$d2/cinematic.bin"; git -C "$d2" add .gitattributes cinematic.bin
   expect_empty    "validate-commit: allows a staged LFS pointer" "$(run_hook $MODE validate-commit.sh "$d2" "$(commit_ev 'git commit -m "feat: add cinematic"')")"
+  if command -v git-lfs >/dev/null 2>&1; then   # the advised fix, with the real LFS clean filter
+    d4=$(fixture godot); git_init "$d4"; git -C "$d4" lfs install --local >/dev/null 2>&1
+    big "$d4/new.bin"; git -C "$d4" add new.bin
+    git -C "$d4" lfs track "*.bin" >/dev/null 2>&1; git -C "$d4" add .gitattributes
+    git -C "$d4" add --renormalize new.bin
+    expect_empty  "validate-commit: git add --renormalize after lfs track clears a raw new file" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: new"')")"
+  else
+    skip "validate-commit: git add --renormalize with real LFS (git-lfs not installed)"
+  fi
   d4=$(fixture godot); git_init "$d4"; big "$d4/a.bin"; git -C "$d4" add a.bin; echo x > "$d4/a.bin"
   expect_decision "validate-commit: reads the index, not the shrunk working copy" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: a"')")" deny
   d4=$(fixture godot); git_init "$d4"; echo x > "$d4/b.bin"; git -C "$d4" add b.bin; big "$d4/b.bin"
@@ -342,7 +351,7 @@ d=$(new_dir githook); git_init "$d"
 printf '#!/bin/sh\nexec sh "%s/hooks/git/large-files.sh"\n' "$REPO" > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
 head -c $((21 * 1024 * 1024)) /dev/zero > "$d/raw.bin"; git -C "$d" add raw.bin
 if git -C "$d" commit -qm "feat: raw" >/dev/null 2>"$WORK/githook.err"; then bad "git hook: blocks a raw large blob"; else ok "git hook: blocks a raw large blob"; fi
-expect_contains "git hook: explains how to fix it" "$(cat "$WORK/githook.err")" "git rm --cached <file> && git add <file>"
+expect_contains "git hook: explains how to fix it" "$(cat "$WORK/githook.err")" "git add --renormalize <file>"
 mkdir -p "$d/.gameforge"; printf '{"lfs_threshold_mb": 50}\n' > "$d/.gameforge/project.json"
 git -C "$d" commit -qm "feat: raw under a 50 MB threshold" >/dev/null 2>&1 && ok "git hook: honours lfs_threshold_mb" || bad "git hook: honours lfs_threshold_mb"
 

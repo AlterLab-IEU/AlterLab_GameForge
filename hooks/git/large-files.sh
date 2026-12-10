@@ -48,7 +48,7 @@ fi
   echo "GameForge: this commit stages files of $mb MB or more as raw blobs, not Git LFS pointers:"
   printf '%s\n' "$big" | sed 's/^/  /'
   echo "Track the type with Git LFS and stage the file again so the index holds a pointer:"
-  echo "  git lfs track \"*.ext\" && git add .gitattributes && git rm --cached <file> && git add <file>"
+  echo "  git lfs track \"*.ext\" && git add .gitattributes && git add --renormalize <file>"
   echo "Skip this check once with GAMEFORGE_ALLOW_LARGE_FILES=1 if the file really belongs in plain git."
 } >&2
 exit 1

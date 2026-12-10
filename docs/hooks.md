@@ -41,7 +41,8 @@ staged yet when it looks. The guard checks both sides:
 
 - **The index.** Every staged blob at or above the threshold is reported. A blob that size cannot be
   a Git LFS pointer (pointers are about 130 bytes), so `.gitattributes` patterns added after staging
-  do not help: the file has to be staged again (`git rm --cached <file> && git add <file>`).
+  do not help: the file has to be staged again (`git add --renormalize <file>`; `git rm --cached
+  <file>` refuses a new file whose staged copy no longer matches it).
 - **What the command stages first.** `hooks/lib/git-intent.awk` reads the command (quotes, `$(...)`
   and heredoc messages included) and reports `git add` / `git stage` pathspecs, `-A`, `-u`,
   `git commit -a` and pathspec commits. Matching working-tree files at or above the threshold are

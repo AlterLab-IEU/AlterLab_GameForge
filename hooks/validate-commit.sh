@@ -105,7 +105,7 @@ $f ("*) continue ;; esac                    # already reported from the index
   if [ -n "$BIG" ]; then
     gf_pretool_decision deny "GameForge: this commit would put files of ${LIMIT_MB} MB or more into history as raw blobs, not Git LFS pointers:
 $BIG
-Track the type with Git LFS (git lfs track \"*.ext\" && git add .gitattributes). A file that is already staged must be staged again so the index holds a pointer: git rm --cached <file> && git add <file>. Or leave it out of this commit, or re-run with GAMEFORGE_ALLOW_LARGE_FILES=1 if the user explicitly wants it in plain git."
+Track the type with Git LFS (git lfs track \"*.ext\" && git add .gitattributes). A file that is already staged must be staged again so the index holds a pointer: git add --renormalize <file>. Or leave it out of this commit, or re-run with GAMEFORGE_ALLOW_LARGE_FILES=1 if the user explicitly wants it in plain git."
   fi
 fi
 
