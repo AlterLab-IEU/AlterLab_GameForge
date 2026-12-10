@@ -6,7 +6,7 @@ description: >
   wrappers, with per-platform AI disclosure. Use for "publish my web game", "upload to itch", "Poki
   SDK", "build too big". Not for Steam, console or app-store launches (use game-launch).
 argument-hint: "[target: itch|poki|crazygames|playables|newgrounds|discord|reddit|telegram|self-host|pwa|desktop|mobile]"
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(npm run *), Bash(npx vite *), Bash(butler *), Bash(du *), Bash(ls *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(npm run *), Bash(npx vite *), Bash(butler status *), Bash(butler validate *), Bash(du *), Bash(ls *)
 effort: high
 ---
 
