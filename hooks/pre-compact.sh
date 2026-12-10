@@ -3,7 +3,8 @@
 #
 # Writes a small, deterministic snapshot of where the work stands so that
 # session-start.sh can re-inject it when the session resumes after compaction.
-# Only runs in projects that opted in (production/session-state or .gameforge exists).
+# Only runs in projects that opted in (production/session-state or .gameforge exists). The snapshot
+# is written through gf_write_state, so a symlink planted at its path is replaced, not followed.
 
 . "${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}/hooks/lib/common.sh"
 gf_read_input
@@ -11,7 +12,7 @@ gf_require_opt_in
 
 TRIGGER=$(gf_json_get .trigger)
 STATE=production/session-state
-mkdir -p "$STATE" 2>/dev/null || exit 0
+gf_mkdir_state "$STATE" || exit 0
 OUT="$STATE/compact-snapshot.md"
 
 {
@@ -25,7 +26,7 @@ OUT="$STATE/compact-snapshot.md"
     gf_git status --porcelain | head -n 15 | sed 's/^/  /'
   fi
   for f in "$STATE"/pipeline-*.json; do
-    [ -f "$f" ] || continue
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
     # Top-level status. Without jq/python3, take the first "status" line: the orchestrator
     # writes the pipeline status before its steps, and step statuses must not win.
     if command -v jq >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
@@ -36,6 +37,6 @@ OUT="$STATE/compact-snapshot.md"
     case "$_status" in completed|abandoned) continue ;; esac
     echo "Active pipeline: $(basename "$f" .json) (${_status:-unknown status})"
   done
-} > "$OUT" 2>/dev/null
+} | gf_write_state "$OUT"
 
 exit 0

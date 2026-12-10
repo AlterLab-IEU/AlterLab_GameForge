@@ -12,8 +12,18 @@
 #                   playcanvas, phaser, pixi, kaplay, excalibur, littlejs, bevy, gamemaker,
 #                   defold, love, web, none)
 #   GF_ENGINE_LABEL human-readable engine + version, e.g. "Godot 4.5"
+#   GF_ENGINE_DIR   engine project folder relative to GF_ROOT: "." or, for a nested project such
+#                   as godot/, the folder named by "engine_path" in .gameforge/project.json
+#   GF_PLUGIN       plugin root (hooks/, scripts/ ...)
+#
+# State files (production/, .gameforge/) are read and written only through gf_read_state,
+# gf_write_state, gf_append_state and gf_mkdir_state. They refuse any path with a symlinked
+# component, so a cloned repository cannot point a hook at a file outside the project.
 #
 # Opt-out: GAMEFORGE_HOOKS=off disables every GameForge hook.
+
+# Resolved while sourcing, before gf_read_input changes directory; $0 is the hook script.
+GF_PLUGIN=${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}
 
 gf_read_input() {
   GF_INPUT=$(cat 2>/dev/null || true)
@@ -93,8 +103,63 @@ _gf_pkg_has() {
   grep -q "\"$1\"[[:space:]]*:" package.json 2>/dev/null
 }
 
-# gf_detect_engine -> sets GF_ENGINE and GF_ENGINE_LABEL.
-gf_detect_engine() {
+# --- State-file safety -------------------------------------------------------------------
+# gf_path_safe <relative path>: true when the path is relative, has no ".." component, and no
+# component that exists is a symlink. Components that do not exist yet are fine.
+gf_path_safe() {
+  case "$1" in ''|/*|*\\*) return 1 ;; esac
+  _gf_rest=$1; _gf_acc=.
+  while [ -n "$_gf_rest" ]; do
+    case "$_gf_rest" in
+      */*) _gf_c=${_gf_rest%%/*}; _gf_rest=${_gf_rest#*/} ;;
+      *) _gf_c=$_gf_rest; _gf_rest= ;;
+    esac
+    case "$_gf_c" in ''|.) continue ;; ..) return 1 ;; esac
+    _gf_acc=$_gf_acc/$_gf_c
+    [ -L "$_gf_acc" ] && return 1
+  done
+  return 0
+}
+
+# gf_read_state <path>: print a regular, safe state file; nothing otherwise.
+gf_read_state() {
+  gf_path_safe "$1" && [ -f "$1" ] && cat "$1" 2>/dev/null
+}
+
+# gf_mkdir_state <dir>...: create state directories only along safe paths.
+gf_mkdir_state() {
+  for _gf_d in "$@"; do
+    gf_path_safe "$_gf_d" || return 1
+    mkdir -p "$_gf_d" 2>/dev/null || return 1
+    gf_path_safe "$_gf_d" || return 1
+  done
+}
+
+# gf_write_state <path> < content: write through a temp file and rename it into place. The folder
+# must be safe; a symlink planted at <path> itself is replaced by the rename, never followed.
+gf_write_state() {
+  case "$(basename "$1")" in ''|.|..) return 1 ;; esac
+  gf_path_safe "$(dirname "$1")" || return 1
+  _gf_tmp="$1.tmp.$$"
+  { [ -e "$_gf_tmp" ] || [ -L "$_gf_tmp" ]; } && return 1
+  if cat > "$_gf_tmp" 2>/dev/null && mv -f "$_gf_tmp" "$1" 2>/dev/null; then return 0; fi
+  rm -f "$_gf_tmp" 2>/dev/null
+  return 1
+}
+
+# gf_append_state <path> <text>: append one line to a log file. Appending cannot replace a
+# symlink, so a symlinked log (or folder) is refused.
+gf_append_state() {
+  gf_path_safe "$1" || return 1
+  printf '%s\n' "$2" >> "$1" 2>/dev/null
+}
+
+# gf_safe_key <text>: a file-name-safe form of a session or agent id.
+gf_safe_key() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
+
+# --- Engine detection ----------------------------------------------------------------------
+# _gf_detect_here -> GF_ENGINE / GF_ENGINE_LABEL for the current directory.
+_gf_detect_here() {
   GF_ENGINE=none
   GF_ENGINE_LABEL=""
   if [ -f project.godot ]; then
@@ -148,9 +213,54 @@ gf_detect_engine() {
   GF_ENGINE_LABEL=$(printf '%s' "$GF_ENGINE_LABEL" | sed -e 's/[[:space:]]\{2,\}/ /g' -e 's/[[:space:]]*$//' -e 's/ \/ three$//')
 }
 
+# _gf_detect_in <dir>: detect inside a subfolder; on success GF_ENGINE_DIR=<dir>.
+_gf_detect_in() {
+  gf_path_safe "$1" && [ -d "$1" ] || return 1
+  _gf_here=$(pwd)
+  cd "$1" 2>/dev/null || return 1
+  _gf_detect_here
+  cd "$_gf_here" || exit 0
+  [ "$GF_ENGINE" != none ] && GF_ENGINE_DIR=$1
+}
+
+# gf_detect_engine -> sets GF_ENGINE, GF_ENGINE_LABEL and GF_ENGINE_DIR.
+#   1. the project root;
+#   2. "engine_path" in .gameforge/project.json (a nested project such as godot/ or client/);
+#   3. in opted-in projects, a single engine project one folder down;
+#   4. in opted-in projects, the "engine" id written by /gameforge:game-start.
+gf_detect_engine() {
+  GF_ENGINE_DIR=.
+  _gf_detect_here
+  [ "$GF_ENGINE" = none ] || return 0
+  _gf_ep=$(gf_config engine_path | sed -e 's#^\./##' -e 's#/*$##')
+  if [ -n "$_gf_ep" ] && [ "$_gf_ep" != . ]; then
+    _gf_detect_in "$_gf_ep" && return 0
+  fi
+  gf_opted_in || return 0
+  _gf_found=$(ls -d ./*/project.godot ./*/ProjectSettings/ProjectVersion.txt ./*/*.uproject 2>/dev/null \
+    | sed -n 's#^\./\([^/]*\)/.*#\1#p' | sort -u)
+  if [ -n "$_gf_found" ] && [ "$(printf '%s\n' "$_gf_found" | wc -l | tr -d ' ')" = 1 ]; then
+    _gf_detect_in "$_gf_found" && return 0
+  fi
+  _gf_ce=$(gf_config engine)
+  _gf_cv=$(gf_config engine_version)
+  case "$_gf_ce" in
+    godot) _gf_cl="Godot" ;; unity) _gf_cl="Unity" ;; unreal) _gf_cl="Unreal Engine" ;;
+    threejs) _gf_cl="Three.js" ;; r3f) _gf_cl="React Three Fiber" ;; babylon) _gf_cl="Babylon.js" ;;
+    playcanvas) _gf_cl="PlayCanvas" ;; phaser) _gf_cl="Phaser" ;; pixi) _gf_cl="PixiJS" ;;
+    kaplay) _gf_cl="Kaplay" ;; excalibur) _gf_cl="Excalibur" ;; littlejs) _gf_cl="LittleJS" ;;
+    bevy) _gf_cl="Bevy" ;; gamemaker) _gf_cl="GameMaker" ;; defold) _gf_cl="Defold" ;; love) _gf_cl="LOVE (Lua)" ;;
+    *) return 0 ;;
+  esac
+  GF_ENGINE=$_gf_ce
+  GF_ENGINE_LABEL="$_gf_cl${_gf_cv:+ $_gf_cv} (from .gameforge/project.json; no engine files found)"
+}
+
 # A directory is "opted in" once GameForge state exists (created by /gameforge:game-start).
+# Symlinked state folders do not count, so a cloned repository cannot opt itself in through one.
 gf_opted_in() {
-  [ -d .gameforge ] || [ -d production/session-state ]
+  { [ -d .gameforge ] && [ ! -L .gameforge ]; } || \
+    { [ -d production/session-state ] && gf_path_safe production/session-state; }
 }
 
 # Exit silently unless this looks like a game project (engine detected or opted in).
@@ -170,8 +280,9 @@ gf_require_opt_in() {
 
 # Read a flat string key from .gameforge/project.json.
 gf_config() {
-  [ -f .gameforge/project.json ] || return 0
-  gf_json_get ".$1" "$(cat .gameforge/project.json 2>/dev/null)"
+  _gf_cfg=$(gf_read_state .gameforge/project.json) || return 0
+  [ -n "$_gf_cfg" ] || return 0
+  gf_json_get ".$1" "$_gf_cfg"
 }
 
 gf_git() { git "$@" 2>/dev/null; }

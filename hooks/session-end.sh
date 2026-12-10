@@ -14,8 +14,8 @@ SID=$(gf_json_get .session_id)
 BRANCH=""
 gf_in_git && BRANCH=$(gf_git rev-parse --abbrev-ref HEAD)
 
-mkdir -p production/session-logs 2>/dev/null || exit 0
-printf '%s session=%s reason=%s branch=%s\n' "$(gf_now)" "${SID:-unknown}" "${REASON:-unknown}" "${BRANCH:-none}" \
-  >> production/session-logs/sessions.log 2>/dev/null
+gf_mkdir_state production/session-logs || exit 0
+gf_append_state production/session-logs/sessions.log \
+  "$(gf_now) session=${SID:-unknown} reason=${REASON:-unknown} branch=${BRANCH:-none}"
 
 exit 0
