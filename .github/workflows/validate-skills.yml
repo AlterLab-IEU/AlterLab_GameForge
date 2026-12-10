@@ -55,15 +55,36 @@ jobs:
       - name: Run hooks under POSIX sh (jq, python3 and sed parsers)
         run: bash tests/hooks.test.sh -v
 
+  mutation:
+    name: Mutation check (the suite must catch each planted regression)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Break one guarded property at a time and expect the suite to fail
+        run: python3 tests/mutation.py -v
+
   claude-code:
-    name: Claude Code plugin validate --strict
+    name: Claude Code ${{ matrix.claude }} (validate --strict, install smoke test)
+    strategy:
+      fail-fast: false
+      matrix:
+        # The README's minimum and the current release. Bump the minimum together with README.md.
+        claude: ["2.1.275", "latest"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Claude Code ${{ matrix.claude }}
+        run: npm install -g "@anthropic-ai/claude-code@${{ matrix.claude }}"
       - name: Validate plugin and marketplace manifests
         run: claude plugin validate . --strict
+      - name: Fresh-profile install, loaded inventory, installed hooks in a Godot fixture
+        run: bash tests/install-smoke.sh

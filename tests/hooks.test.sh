@@ -5,6 +5,7 @@
 # PATH offers (usually jq), python3 without jq, and the sed-only fallback.
 #
 # Usage: bash tests/hooks.test.sh [-v]
+# GF_TEST_PARSERS="full" (or "python", "fallback") limits the run to those parsers.
 
 set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -18,14 +19,23 @@ trap 'rm -rf "$WORK"' EXIT
 # Each entry is a two-line script that execs the real binary, not a symlink: Git for Windows
 # turns `ln -s` into a copy, and a copied sh.exe or git.exe cannot load the DLLs that sit
 # next to the original, so every hook run from that PATH would silently print nothing.
+#
+# Every tool except the shells runs with the caller's PATH. The hook itself still sees only this
+# directory, so parser isolation holds, but a tool that is itself a wrapper which runs "the next
+# <tool> on PATH" (hosted Claude Code sessions put an rm guard first on PATH) finds the real
+# binary instead of this shim, which would exec the wrapper again forever.
 SH_PATH=$(command -v sh)
+CALLER_PATH=$(printf '%s' "$PATH" | sed "s/'/'\\\\''/g")
 make_bin() {
   local dir=$1 tool p; shift
   mkdir -p "$dir"
   for tool in "$@"; do
     p=$(command -v "$tool" 2>/dev/null) || continue
     case "$p" in /*) ;; *) continue ;; esac   # shell builtins such as printf have no path
-    printf '#!%s\nexec '\''%s'\'' "$@"\n' "$SH_PATH" "$p" > "$dir/$tool"
+    case "$tool" in
+      sh|dash|bash) printf '#!%s\nexec '\''%s'\'' "$@"\n' "$SH_PATH" "$p" > "$dir/$tool" ;;
+      *) printf '#!%s\nPATH='\''%s'\'' exec '\''%s'\'' "$@"\n' "$SH_PATH" "$CALLER_PATH" "$p" > "$dir/$tool" ;;
+    esac
     chmod +x "$dir/$tool"
   done
 }
@@ -103,7 +113,7 @@ fixture() {
   printf '%s' "$d"
 }
 
-for MODE in full python fallback; do
+for MODE in ${GF_TEST_PARSERS:-full python fallback}; do
   echo "[$MODE parser]"
   EXTRA_ENV=""
 
@@ -156,12 +166,47 @@ for MODE in full python fallback; do
   expect_empty    "validate-commit: gameforge convention accepts improve:" "$(run_hook $MODE validate-commit.sh "$d" "$(bash_ev 'git commit -m "improve: sharpen dash feel"')")"
   expect_decision "validate-commit: gameforge convention rejects refactor:" "$(run_hook $MODE validate-commit.sh "$d" "$(bash_ev 'git commit -m "refactor: x"')")" deny
   EXTRA_ENV=""
+  # Large files. Opt-in is left off in these repos so the message policy stays out of the way.
+  big() { head -c $((21 * 1024 * 1024)) /dev/zero > "$1"; }
+  lfs_ptr() { printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize 22020096\n' \
+    0000000000000000000000000000000000000000000000000000000000000000 > "$1"; }
+  commit_ev() { bash_ev "$1"; }
   d2=$(fixture godot); git_init "$d2"
   expect_empty    "validate-commit: no message policy without opt-in" "$(run_hook $MODE validate-commit.sh "$d2" "$(bash_ev 'git commit -m "whatever"')")"
-  head -c $((21 * 1024 * 1024)) /dev/zero > "$d2/cinematic.bin"; git -C "$d2" add cinematic.bin
-  expect_decision "validate-commit: blocks large non-LFS file" "$(run_hook $MODE validate-commit.sh "$d2" "$(bash_ev 'git commit -m "feat: add cinematic"')")" deny
+  big "$d2/cinematic.bin"; git -C "$d2" add cinematic.bin
+  out=$(run_hook $MODE validate-commit.sh "$d2" "$(commit_ev 'git commit -m "feat: add cinematic"')")
+  expect_decision "validate-commit: blocks a staged large file" "$out" deny
+  expect_contains "validate-commit: names the file and its size" "$out" "cinematic.bin (21 MB)"
   printf '*.bin filter=lfs diff=lfs merge=lfs -text\n' > "$d2/.gitattributes"
-  expect_empty    "validate-commit: allows large LFS-tracked file" "$(run_hook $MODE validate-commit.sh "$d2" "$(bash_ev 'git commit -m "feat: add cinematic"')")"
+  expect_decision "validate-commit: still blocks a raw blob staged before LFS tracking" "$(run_hook $MODE validate-commit.sh "$d2" "$(commit_ev 'git commit -m "feat: add cinematic"')")" deny
+  git -C "$d2" rm -q -f --cached cinematic.bin; lfs_ptr "$d2/cinematic.bin"; git -C "$d2" add .gitattributes cinematic.bin
+  expect_empty    "validate-commit: allows a staged LFS pointer" "$(run_hook $MODE validate-commit.sh "$d2" "$(commit_ev 'git commit -m "feat: add cinematic"')")"
+  d4=$(fixture godot); git_init "$d4"; big "$d4/a.bin"; git -C "$d4" add a.bin; echo x > "$d4/a.bin"
+  expect_decision "validate-commit: reads the index, not the shrunk working copy" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: a"')")" deny
+  d4=$(fixture godot); git_init "$d4"; echo x > "$d4/b.bin"; git -C "$d4" add b.bin; big "$d4/b.bin"
+  expect_empty    "validate-commit: a small staged blob passes though the working copy grew" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: b"')")"
+  d4=$(fixture godot); git_init "$d4"; big "$d4/d.bin"
+  expect_decision "validate-commit: blocks add and commit in one command" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add -A && git commit -m "feat: d"')")" deny
+  expect_decision "validate-commit: blocks git add . && commit" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add . ; git commit -m "feat: d"')")" deny
+  expect_empty    "validate-commit: add of another path ignores the large untracked file" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add project.godot && git commit -m "feat: d"')")"
+  printf 'd.bin\n' > "$d4/.gitignore"
+  expect_empty    "validate-commit: ignored large file is not staged by add -A" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add -A && git commit -m "feat: d"')")"
+  d4=$(fixture godot); git_init "$d4"; big "$d4/d.bin"; printf '*.bin filter=lfs diff=lfs merge=lfs -text\n' > "$d4/.gitattributes"
+  git -C "$d4" config filter.lfs.process ""; git -C "$d4" config filter.lfs.clean ""   # as on a machine without git lfs install
+  expect_decision "validate-commit: LFS attribute without git-lfs set up still blocks" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add -A && git commit -m "feat: d"')")" deny
+  git -C "$d4" config filter.lfs.clean "git-lfs clean -- %f"
+  expect_empty    "validate-commit: LFS-cleaned file staged by add -A passes" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git add -A && git commit -m "feat: d"')")"
+  d4=$(fixture godot); git_init "$d4"; echo x > "$d4/e.bin"; git -C "$d4" add e.bin; git -C "$d4" commit -qm "feat: e0"; big "$d4/e.bin"
+  expect_decision "validate-commit: blocks commit -a of a grown tracked file" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -am "feat: e"')")" deny
+  expect_decision "validate-commit: blocks a pathspec commit" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: e" e.bin')")" deny
+  expect_empty    "validate-commit: plain commit leaves the unstaged file alone" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -m "feat: e"')")"
+  EXTRA_ENV="GAMEFORGE_ALLOW_LARGE_FILES=1"
+  expect_empty    "validate-commit: GAMEFORGE_ALLOW_LARGE_FILES=1 overrides" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -am "feat: e"')")"
+  EXTRA_ENV=""
+  d4=$(fixture godot); git_init "$d4"; mkdir -p "$d4/.gameforge"
+  expect_decision "validate-commit: asks before --no-verify" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit --no-verify -m "feat: x"')")" ask
+  expect_decision "validate-commit: asks before -n in a flag cluster" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -nm "feat: x"')")" ask
+  expect_decision "validate-commit: message denial wins over the no-verify ask" "$(run_hook $MODE validate-commit.sh "$d4" "$(commit_ev 'git commit -n -m "stuff"')")" deny
   d3=$(fixture plainweb); git_init "$d3"
   expect_empty    "validate-commit: silent in non-game repo" "$(run_hook $MODE validate-commit.sh "$d3" "$(bash_ev 'git commit -m "whatever"')")"
 
@@ -189,7 +234,9 @@ for MODE in full python fallback; do
   expect_contains "subagent-track: warns above parallel limit" "$out" "7 subagents are running"
   expect_json     "subagent-track: warning is valid JSON" "$out"
   expect_empty    "subagent-track: stop is silent" "$(run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStop a7)")"
-  expect_empty    "subagent-track: back under limit after stop" "$(run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart a8)" | grep -v '^$' | grep -v 'running' || true)"
+  for i in 6 5; do run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStop "a$i")" >/dev/null; done
+  expect_empty    "subagent-track: stops free slots (5 live, no warning)" "$(run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart a8)")"
+  [ "$(find "$d/production/session-state/agents/s1" -type f | wc -l | tr -d ' ')" = 5 ] && ok "subagent-track: stop removes the live marker" || bad "subagent-track: stop removes the live marker"
   grep -q 'START session=s1 agent=a1 type=gameforge:game-designer live=1' "$d/production/session-logs/agents.log" && ok "subagent-track: logs per-session live count" || bad "subagent-track: logs per-session live count"
   d=$(fixture godot); run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart x)" >/dev/null
   [ ! -e "$d/production" ] && ok "subagent-track: writes nothing without opt-in" || bad "subagent-track: writes nothing without opt-in"
@@ -198,8 +245,8 @@ for MODE in full python fallback; do
   d=$(fixture godot); git_init "$d"; mkdir -p "$d/production/session-state"
   git -C "$d" commit -q --allow-empty -m 'fix: handle "quoted" \ backslash'
   run_hook $MODE stop-failure.sh "$d" '{"session_id":"s9","error_type":"rate_limit"}' >/dev/null
-  expect_json     "stop-failure: recovery.json is valid JSON with tricky commit" "$(cat "$d/production/session-state/recovery.json" 2>/dev/null)"
-  expect_contains "stop-failure: records error type" "$(cat "$d/production/session-state/recovery.json" 2>/dev/null)" '"error": "rate_limit"'
+  expect_json     "stop-failure: recovery note is valid JSON with tricky commit" "$(cat "$d/production/session-state/recovery/s9.json" 2>/dev/null)"
+  expect_contains "stop-failure: records error type" "$(cat "$d/production/session-state/recovery/s9.json" 2>/dev/null)" '"error": "rate_limit"'
   printf '{\n  "pipeline": "sprint",\n  "status": "in_progress",\n  "steps": [\n    { "skill": "game-sprint-plan", "status": "completed" }\n  ]\n}\n' > "$d/production/session-state/pipeline-sprint.json"
   printf '{\n  "pipeline": "release",\n  "status": "completed"\n}\n' > "$d/production/session-state/pipeline-release.json"
   run_hook $MODE pre-compact.sh "$d" '{"trigger":"auto"}' >/dev/null
@@ -213,6 +260,59 @@ for MODE in full python fallback; do
   run_hook $MODE pre-compact.sh "$d" '{"trigger":"auto"}' >/dev/null; run_hook $MODE session-end.sh "$d" '{}' >/dev/null; run_hook $MODE stop-failure.sh "$d" '{}' >/dev/null
   [ -z "$(ls -A "$d")" ] && ok "state hooks: create nothing in non-opted-in dir" || bad "state hooks: create nothing in non-opted-in dir" "$(ls -A "$d")"
 
+  # --- recovery notes are per session --------------------------------------------------
+  d=$(fixture godot); mkdir -p "$d/production/session-state"
+  run_hook $MODE stop-failure.sh "$d" '{"session_id":"AAA","error_type":"overloaded"}' >/dev/null
+  run_hook $MODE stop-failure.sh "$d" '{"session_id":"BBB","error_type":"rate_limit"}' >/dev/null
+  [ -f "$d/production/session-state/recovery/AAA.json" ] && [ -f "$d/production/session-state/recovery/BBB.json" ] \
+    && ok "recovery: a second failure keeps the first note" || bad "recovery: a second failure keeps the first note" "$(ls "$d/production/session-state/recovery" 2>&1)"
+  out=$(run_hook $MODE session-start.sh "$d" '{"source":"startup","session_id":"CCC"}')
+  expect_contains "recovery: an unrelated session lists other sessions' notes" "$out" "BBB: rate_limit"
+  [ -f "$d/production/session-state/recovery/BBB.json" ] && ok "recovery: an unrelated session does not consume notes" || bad "recovery: an unrelated session does not consume notes"
+  out=$(run_hook $MODE session-start.sh "$d" '{"source":"resume","session_id":"BBB"}')
+  expect_contains "recovery: the failed session sees its own note on resume" "$out" "This session previously stopped on an API error (rate_limit"
+  [ ! -e "$d/production/session-state/recovery/BBB.json" ] && [ -f "$d/production/session-logs/recovery/BBB.json" ] \
+    && ok "recovery: the resumed session archives only its own note" || bad "recovery: the resumed session archives only its own note"
+  [ -f "$d/production/session-state/recovery/AAA.json" ] && ok "recovery: other notes stay" || bad "recovery: other notes stay"
+
+  # --- symlinks never lead state hooks outside the project ---------------------------------
+  o=$(new_dir outside); printf 'SECRET-LINE\n' > "$o/secret.txt"; printf 'keep me\n' > "$o/notes.txt"; printf 'keep me too\n' > "$o/rc.txt"
+  d=$(fixture godot); git_init "$d"; mkdir -p "$d/.gameforge" "$d/production/session-state"
+  ln -s "$o/secret.txt" "$d/production/session-state/active.md"
+  ln -s "$o/rc.txt" "$d/production/session-state/compact-snapshot.md"
+  out=$(run_hook $MODE session-start.sh "$d" '{"source":"compact"}')
+  case "$out" in *SECRET-LINE*|*"keep me too"*) bad "symlink: session-start reads no linked file" "$out" ;; *) ok "symlink: session-start reads no linked file" ;; esac
+  run_hook $MODE pre-compact.sh "$d" '{"trigger":"auto"}' >/dev/null
+  [ "$(cat "$o/rc.txt")" = "keep me too" ] && [ -f "$d/production/session-state/compact-snapshot.md" ] && [ ! -L "$d/production/session-state/compact-snapshot.md" ] \
+    && ok "symlink: pre-compact replaces a linked snapshot instead of writing through it" || bad "symlink: pre-compact replaces a linked snapshot instead of writing through it"
+  mkdir -p "$d/production/session-state/recovery"; ln -s "$o/notes.txt" "$d/production/session-state/recovery/s1.json"
+  run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"rate_limit"}' >/dev/null
+  [ "$(cat "$o/notes.txt")" = "keep me" ] && ok "symlink: stop-failure does not write through a linked note" || bad "symlink: stop-failure does not write through a linked note"
+  d=$(fixture godot); mkdir -p "$d/.gameforge" "$d/production" "$o/logs"; ln -s "$o/logs" "$d/production/session-logs"
+  run_hook $MODE session-end.sh "$d" '{"session_id":"s1","reason":"exit"}' >/dev/null
+  run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart x1)" >/dev/null
+  [ -z "$(ls -A "$o/logs")" ] && ok "symlink: logs are not written into a linked folder" || bad "symlink: logs are not written into a linked folder" "$(ls -A "$o/logs")"
+  d=$(fixture godot); mkdir -p "$o/state"; mkdir -p "$d/production"; ln -s "$o/state" "$d/production/session-state"
+  run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"x"}' >/dev/null
+  [ -z "$(ls -A "$o/state")" ] && ok "symlink: a linked state folder does not opt a project in" || bad "symlink: a linked state folder does not opt a project in"
+
+  # --- nested engine projects --------------------------------------------------------------
+  d=$(fixture empty); mkdir -p "$d/.gameforge" "$d/godot/.godot" "$d/design"
+  printf '{"engine": "godot", "engine_path": "godot"}\n' > "$d/.gameforge/project.json"
+  printf 'config_version=5\nconfig/features=PackedStringArray("4.7")\n' > "$d/godot/project.godot"
+  mkdir -p "$d/sandbox"; printf 'config/features=PackedStringArray("4.6")\n' > "$d/sandbox/project.godot"   # two candidates: only engine_path decides
+  out=$(run_hook $MODE session-start.sh "$d" '{"source":"startup"}')
+  expect_contains "nested: engine_path finds the project" "$out" "Engine: Godot 4.7 in godot/ -> route engine questions to /gameforge:game-godot-specialist"
+  case "$out" in *"empty project"*) bad "nested: not reported as empty" "$out" ;; *) ok "nested: not reported as empty" ;; esac
+  expect_decision "nested: protects godot/.godot/" "$(run_hook $MODE protect-generated.sh "$d" "$(file_ev "$d/godot/.godot/editor/state.cfg")")" deny
+  expect_empty    "nested: root files outside the engine folder are not engine files" "$(run_hook $MODE protect-generated.sh "$d" "$(file_ev "$d/x.uid")")"
+  mv "$d/sandbox" "$d/.sandbox-off"; printf '{"engine": "godot"}\n' > "$d/.gameforge/project.json"
+  expect_contains "nested: a single engine project one level down is found once opted in" "$(run_hook $MODE session-start.sh "$d" '{"source":"startup"}')" "Godot 4.7 in godot/"
+  d=$(fixture empty); mkdir -p "$d/godot"; printf 'config/features=PackedStringArray("4.7")\n' > "$d/godot/project.godot"
+  expect_empty    "nested: no scan without opt-in" "$(run_hook $MODE session-start.sh "$d" '{"source":"startup"}')"
+  d=$(fixture empty); mkdir -p "$d/.gameforge"; printf '{"engine": "unity", "engine_version": "6.3"}\n' > "$d/.gameforge/project.json"
+  expect_contains "nested: configured engine routes before files exist" "$(run_hook $MODE session-start.sh "$d" '{"source":"startup"}')" "Unity 6.3 (from .gameforge/project.json; no engine files found) -> route engine questions to /gameforge:game-unity-specialist"
+
   # --- non-ASCII input under a non-UTF-8 code page --------------------------------------
   # Python before 3.15 decodes pipes with the Windows ANSI code page (cp1254 on Turkish
   # systems), where the second UTF-8 byte of Ş and Ğ is undefined. Guard hooks must still
@@ -225,6 +325,15 @@ for MODE in full python fallback; do
   expect_empty    "utf-8: validate-commit allows a Turkish conventional subject" "$(run_hook $MODE validate-commit.sh "$d" "$(bash_ev 'git commit -m "feat(oyuncu): Şimşek yeteneği eklendi"')")"
   EXTRA_ENV=""
 done
+
+# --- hooks/git/large-files.sh as a real git pre-commit hook -------------------------------
+d=$(new_dir githook); git_init "$d"
+printf '#!/bin/sh\nexec sh "%s/hooks/git/large-files.sh"\n' "$REPO" > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+head -c $((21 * 1024 * 1024)) /dev/zero > "$d/raw.bin"; git -C "$d" add raw.bin
+if git -C "$d" commit -qm "feat: raw" >/dev/null 2>"$WORK/githook.err"; then bad "git hook: blocks a raw large blob"; else ok "git hook: blocks a raw large blob"; fi
+expect_contains "git hook: explains how to fix it" "$(cat "$WORK/githook.err")" "git rm --cached <file> && git add <file>"
+mkdir -p "$d/.gameforge"; printf '{"lfs_threshold_mb": 50}\n' > "$d/.gameforge/project.json"
+git -C "$d" commit -qm "feat: raw under a 50 MB threshold" >/dev/null 2>&1 && ok "git hook: honours lfs_threshold_mb" || bad "git hook: honours lfs_threshold_mb"
 
 # --- hooks.json wiring -------------------------------------------------------------
 python3 - "$REPO" <<'PY' && ok "hooks.json: valid and every command points at an existing script" || bad "hooks.json wiring"
@@ -241,7 +350,7 @@ PY
 
 # --- No bashisms: every hook must run under dash -------------------------------------
 if command -v dash >/dev/null 2>&1; then
-  for f in "$HOOKS"/*.sh "$HOOKS"/lib/*.sh; do
+  for f in "$HOOKS"/*.sh "$HOOKS"/lib/*.sh "$HOOKS"/git/*.sh; do
     dash -n "$f" 2>/dev/null && ok "posix: $(basename "$f") parses under dash" || bad "posix: $(basename "$f") parses under dash"
   done
 fi

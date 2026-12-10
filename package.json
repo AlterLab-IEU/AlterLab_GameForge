@@ -36,6 +36,8 @@
     "validate": "python3 scripts/validate.py",
     "validate:verbose": "python3 scripts/validate.py --verbose",
     "test:hooks": "bash tests/hooks.test.sh",
-    "test": "python3 scripts/validate.py && bash tests/hooks.test.sh && claude plugin validate . --strict"
+    "test:mutation": "python3 tests/mutation.py",
+    "test:install": "bash tests/install-smoke.sh",
+    "test": "python3 scripts/validate.py && bash tests/hooks.test.sh && claude plugin validate . --strict && bash tests/install-smoke.sh"
   }
 }
