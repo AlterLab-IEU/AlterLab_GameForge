@@ -1,4 +1,5 @@
 # Hooks and the hook test suite run under POSIX sh, and dash rejects CRLF line endings.
-# Keep shell scripts LF in every checkout, whatever core.autocrlf says (Git for Windows
+# Keep shell scripts and awk programs LF in every checkout, whatever core.autocrlf says (Git for Windows
 # defaults it to true).
 *.sh text eol=lf
+*.awk text eol=lf

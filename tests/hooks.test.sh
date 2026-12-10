@@ -11,9 +11,15 @@ set -u
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 HOOKS="$REPO/hooks"
 VERBOSE=${1:-}
-PASS=0; FAIL=0
+PASS=0; FAIL=0; SKIP=0
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gameforge-hooks.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
+
+# Git for Windows turns `ln -s` into a copy unless asked for native symlinks, and the symlink
+# cases need real ones. Where the platform cannot make them, those cases are skipped and counted.
+export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict"
+ln -s "$WORK" "$WORK/.symlink-probe" 2>/dev/null
+CAN_SYMLINK=no; [ -L "$WORK/.symlink-probe" ] && CAN_SYMLINK=yes
 
 # make_bin <dir> <tool...>: a PATH directory holding only the named tools.
 # Each entry is a two-line script that execs the real binary, not a symlink: Git for Windows
@@ -46,6 +52,7 @@ make_bin "$WORK/fallback-bin" $CORE_TOOLS           # no jq, no python3: the sed
 make_bin "$WORK/python-bin" $CORE_TOOLS python3     # no jq: the python3 parser
 
 ok()   { PASS=$((PASS + 1)); [ -n "$VERBOSE" ] && echo "  ok   $1"; return 0; }
+skip() { SKIP=$((SKIP + 1)); echo "  skip $1"; return 0; }
 bad()  { FAIL=$((FAIL + 1)); echo "  FAIL $1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; return 0; }
 
 # run_hook <mode> <hook> <dir> <json>  -> stdout of the hook
@@ -276,25 +283,29 @@ for MODE in ${GF_TEST_PARSERS:-full python fallback}; do
   [ -f "$d/production/session-state/recovery/AAA.json" ] && ok "recovery: other notes stay" || bad "recovery: other notes stay"
 
   # --- symlinks never lead state hooks outside the project ---------------------------------
-  o=$(new_dir outside); printf 'SECRET-LINE\n' > "$o/secret.txt"; printf 'keep me\n' > "$o/notes.txt"; printf 'keep me too\n' > "$o/rc.txt"
-  d=$(fixture godot); git_init "$d"; mkdir -p "$d/.gameforge" "$d/production/session-state"
-  ln -s "$o/secret.txt" "$d/production/session-state/active.md"
-  ln -s "$o/rc.txt" "$d/production/session-state/compact-snapshot.md"
-  out=$(run_hook $MODE session-start.sh "$d" '{"source":"compact"}')
-  case "$out" in *SECRET-LINE*|*"keep me too"*) bad "symlink: session-start reads no linked file" "$out" ;; *) ok "symlink: session-start reads no linked file" ;; esac
-  run_hook $MODE pre-compact.sh "$d" '{"trigger":"auto"}' >/dev/null
-  [ "$(cat "$o/rc.txt")" = "keep me too" ] && [ -f "$d/production/session-state/compact-snapshot.md" ] && [ ! -L "$d/production/session-state/compact-snapshot.md" ] \
-    && ok "symlink: pre-compact replaces a linked snapshot instead of writing through it" || bad "symlink: pre-compact replaces a linked snapshot instead of writing through it"
-  mkdir -p "$d/production/session-state/recovery"; ln -s "$o/notes.txt" "$d/production/session-state/recovery/s1.json"
-  run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"rate_limit"}' >/dev/null
-  [ "$(cat "$o/notes.txt")" = "keep me" ] && ok "symlink: stop-failure does not write through a linked note" || bad "symlink: stop-failure does not write through a linked note"
-  d=$(fixture godot); mkdir -p "$d/.gameforge" "$d/production" "$o/logs"; ln -s "$o/logs" "$d/production/session-logs"
-  run_hook $MODE session-end.sh "$d" '{"session_id":"s1","reason":"exit"}' >/dev/null
-  run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart x1)" >/dev/null
-  [ -z "$(ls -A "$o/logs")" ] && ok "symlink: logs are not written into a linked folder" || bad "symlink: logs are not written into a linked folder" "$(ls -A "$o/logs")"
-  d=$(fixture godot); mkdir -p "$o/state"; mkdir -p "$d/production"; ln -s "$o/state" "$d/production/session-state"
-  run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"x"}' >/dev/null
-  [ -z "$(ls -A "$o/state")" ] && ok "symlink: a linked state folder does not opt a project in" || bad "symlink: a linked state folder does not opt a project in"
+  if [ "$CAN_SYMLINK" = yes ]; then
+    o=$(new_dir outside); printf 'SECRET-LINE\n' > "$o/secret.txt"; printf 'keep me\n' > "$o/notes.txt"; printf 'keep me too\n' > "$o/rc.txt"
+    d=$(fixture godot); git_init "$d"; mkdir -p "$d/.gameforge" "$d/production/session-state"
+    ln -s "$o/secret.txt" "$d/production/session-state/active.md"
+    ln -s "$o/rc.txt" "$d/production/session-state/compact-snapshot.md"
+    out=$(run_hook $MODE session-start.sh "$d" '{"source":"compact"}')
+    case "$out" in *SECRET-LINE*|*"keep me too"*) bad "symlink: session-start reads no linked file" "$out" ;; *) ok "symlink: session-start reads no linked file" ;; esac
+    run_hook $MODE pre-compact.sh "$d" '{"trigger":"auto"}' >/dev/null
+    [ "$(cat "$o/rc.txt")" = "keep me too" ] && [ -f "$d/production/session-state/compact-snapshot.md" ] && [ ! -L "$d/production/session-state/compact-snapshot.md" ] \
+      && ok "symlink: pre-compact replaces a linked snapshot instead of writing through it" || bad "symlink: pre-compact replaces a linked snapshot instead of writing through it"
+    mkdir -p "$d/production/session-state/recovery"; ln -s "$o/notes.txt" "$d/production/session-state/recovery/s1.json"
+    run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"rate_limit"}' >/dev/null
+    [ "$(cat "$o/notes.txt")" = "keep me" ] && ok "symlink: stop-failure does not write through a linked note" || bad "symlink: stop-failure does not write through a linked note"
+    d=$(fixture godot); mkdir -p "$d/.gameforge" "$d/production" "$o/logs"; ln -s "$o/logs" "$d/production/session-logs"
+    run_hook $MODE session-end.sh "$d" '{"session_id":"s1","reason":"exit"}' >/dev/null
+    run_hook $MODE subagent-track.sh "$d" "$(sa_ev SubagentStart x1)" >/dev/null
+    [ -z "$(ls -A "$o/logs")" ] && ok "symlink: logs are not written into a linked folder" || bad "symlink: logs are not written into a linked folder" "$(ls -A "$o/logs")"
+    d=$(fixture godot); mkdir -p "$o/state"; mkdir -p "$d/production"; ln -s "$o/state" "$d/production/session-state"
+    run_hook $MODE stop-failure.sh "$d" '{"session_id":"s1","error_type":"x"}' >/dev/null
+    [ -z "$(ls -A "$o/state")" ] && ok "symlink: a linked state folder does not opt a project in" || bad "symlink: a linked state folder does not opt a project in"
+  else
+    skip "symlink: 5 cases (ln -s cannot make a symlink on this platform)"
+  fi
 
   # --- nested engine projects --------------------------------------------------------------
   d=$(fixture empty); mkdir -p "$d/.gameforge" "$d/godot/.godot" "$d/design"
@@ -356,5 +367,5 @@ if command -v dash >/dev/null 2>&1; then
 fi
 
 echo
-echo "hooks: $PASS passed, $FAIL failed"
+echo "hooks: $PASS passed, $FAIL failed$([ "$SKIP" -gt 0 ] && printf ', %s skipped' "$SKIP")"
 [ "$FAIL" -eq 0 ]
