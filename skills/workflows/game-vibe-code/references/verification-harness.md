@@ -5,7 +5,7 @@ a game: the game exposes its state as text and lets a test step time determinist
 Playwright script drives input, saves screenshots and state, and exits non-zero on any console
 error or broken expectation.
 
-Code targets the versions pinned in `stack-and-scaffold.md`: Vite 8 vanilla-ts template,
+Code targets the versions pinned in `stack-and-scaffold.md`: Vite 8 vanilla-ts scaffold,
 `playwright@1.64.1`. The game-side modules (`testHooks.ts`, the fixed-step loop, seeded rng,
 buffered input, debug overlay, tuning panel) and the Godot headless variant are in
 `game-test-hooks.md`. This script and both example games in `stack-and-scaffold.md` were built and

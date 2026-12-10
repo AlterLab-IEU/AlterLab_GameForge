@@ -3,7 +3,7 @@
 Read this when wiring a game for verification: the modules the game itself needs so the
 Playwright harness in `verification-harness.md` can drive it, plus the Godot equivalent and the
 determinism rules that keep checks stable. Code targets the versions pinned in
-`stack-and-scaffold.md` (Vite 8 vanilla-ts template with its strict lint flags, `three@0.187.0`,
+`stack-and-scaffold.md` (Vite 8 vanilla-ts scaffold with its strict lint flags, `three@0.187.0`,
 `phaser@4.2.1`, Godot 4.7). The three.js and Phaser entry files that use these modules are in
 `stack-and-scaffold.md`.
 
@@ -195,6 +195,9 @@ var _frames_left := 0
 var _held := PackedStringArray()
 
 func _ready() -> void:
+	# Run this node's physics tick after every game node's. Autoloads come first in tree order,
+	# so without this the snapshot on the last tick shows state from one tick earlier.
+	process_physics_priority = 1000000
 	if not OS.is_debug_build():
 		return  # release exports never honor test arguments
 	for arg in OS.get_cmdline_user_args():
@@ -230,6 +233,9 @@ func render_game_to_text() -> Dictionary:
 ```
 
 - `--fixed-fps 60` disables real-time sync, so each frame is exactly one 1/60 s step.
+- `process_physics_priority` puts the hook last in each physics tick (lower values run first,
+  equal values in tree order). After `--frames=300` every snapshot node has run exactly 300
+  physics ticks; keep game nodes below 1000000.
 - `--quit-after 1200` is the safety net if the game never reaches its quit.
 - Arguments after `--` are read with `OS.get_cmdline_user_args()`.
 - Pass: exit code 0, a `STATE {...}` line whose values meet the feature's expectation, and no
