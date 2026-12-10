@@ -12,7 +12,7 @@
       "name": "gameforge",
       "source": "./",
       "description": "A full indie game studio for Claude Code: studio agents, workflows from idea to launch, and engine specialists for Godot, Unity, Unreal, Three.js and 2D web.",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "category": "game-development",
       "keywords": ["game-development", "indie-games", "godot", "unity", "unreal-engine", "threejs", "vibe-coding"]
     }

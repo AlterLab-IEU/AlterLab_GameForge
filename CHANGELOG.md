@@ -4,6 +4,11 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-10
+
+A fix release from an audit of 3.0.0: every finding reproduced, fixed and covered by a test.
+Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
+
 ### Security
 
 - **Hooks never leave the project through a symlink.** A cloned repository could ship
@@ -53,7 +58,8 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
   skipped the mandatory playtest step that its own step table requires.
 - **Godot test hook timing.** The `TestHooks` autoload ran its physics tick before the game's, so
   the snapshot after `--frames=N` showed state from tick N-1. It now sets
-  `process_physics_priority` to run last.
+  `process_physics_priority` to run last. Checked with Godot 4.7.2 on Windows: after
+  `--frames=300` the old hook reported 299 ticks of game state, the new one 300.
 - **Validator blind spots.** Five planted regressions passed every gate: a deleted subagent,
   unscoped `Bash` in a YAML flow list (`[Read, Bash]`), a description without its "Not for"
   boundary, a pipeline naming a skill that does not exist (references were never scanned) and a
@@ -76,6 +82,11 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
 
 ### Fixed (Windows)
 
+- **Symlink tests need real symlinks.** Git for Windows turns `ln -s` into a copy, so the new
+  symlink cases ran against plain files there. The suite now asks Git Bash for native symlinks and
+  skips those cases, visibly, where the system cannot make them.
+- **`*.awk` stays LF.** `.gitattributes` now pins `hooks/lib/git-intent.awk` to LF, which a
+  checkout with `core.autocrlf=true` otherwise turned to CRLF.
 - **Hooks on non-UTF-8 Windows.** The `python3` JSON parser in `hooks/lib/common.sh` now reads and
   writes UTF-8 bytes. Python before 3.15 decodes pipes with the Windows ANSI code page, so on a
   Turkish (cp1254) system a path or commit message containing `Ş` or `Ğ` made the parser print
