@@ -4,7 +4,7 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
 
 ## [Unreleased]
 
-## [3.0.1] - 2026-12-10
+## [3.0.1] - 2026-12-11
 
 A fix release from an audit of 3.0.0: every finding reproduced, fixed and covered by a test.
 Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
@@ -108,7 +108,7 @@ Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
 - **Hook test suite on Windows.** The parser-isolation PATH uses small exec scripts instead of
   symlinks, which Git for Windows copies, leaving `sh.exe` and `git.exe` without their DLLs. Test
   events reach `python3` on stdin, because MSYS rewrites `/tmp/...` arguments for native programs.
-  The suite now runs every case under the `jq`, `python3` and `sed` parsers (183 tests), and CI runs
+  The suite now runs every case under the `jq`, `python3` and `sed` parsers (298 tests), and CI runs
   the suite and the validator on Windows.
 
 ## [3.0.0] - 2026-11
