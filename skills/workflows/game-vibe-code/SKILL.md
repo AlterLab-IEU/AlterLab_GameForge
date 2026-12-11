@@ -6,7 +6,7 @@ description: >
   screenshots, commits and a progress.md handoff. Use for "vibe code a game", "build a game with
   Claude", "make a browser game fast". Not for throwaway mechanic tests (use game-prototype).
 argument-hint: "[game idea, or 'continue' to resume from progress.md]"
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(npm create *), Bash(npm install *), Bash(npm run *), Bash(npx playwright *), Bash(git add *), Bash(git commit *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(godot --headless *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(npm install *), Bash(npm run *), Bash(npx playwright *), Bash(git add *), Bash(git commit *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(godot --headless *)
 effort: high
 ---
 

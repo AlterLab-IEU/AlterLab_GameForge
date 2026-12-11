@@ -8,7 +8,7 @@ description: >
 argument-hint: "[sprint number, milestone, or focus area]"
 effort: high
 disable-model-invocation: true
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git log *), Bash(git status *), Bash(git branch *), Bash(gh issue list *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git log *), Bash(git status *), Bash(git branch --list *), Bash(gh issue list *)
 ---
 
 # AlterLab GameForge -- Sprint Planning

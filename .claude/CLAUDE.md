@@ -58,8 +58,9 @@ linked from `SKILL.md` with an instruction saying when to read it.
 **Subagents.** `agents/*.md` may use `memory`, `effort`, `model: inherit`, `tools`, `color`; plugin
 subagents ignore `hooks`, `mcpServers` and `permissionMode`, so do not use them.
 
-**Hooks.** POSIX `sh` only (they must parse under `dash`), no required `jq`, silent outside game
-projects, no file writes before the project opts in, documented output channels only
+**Hooks.** POSIX `sh` only (they must parse under `dash` and under bash 3.2, which is macOS `/bin/sh`,
+so no `case` inside `$( ... )`), no required `jq`, silent outside game projects, no file writes
+before the project opts in, documented output channels only
 (`SessionStart` stdout, `PreToolUse` permission decisions). Every behaviour change needs a case in
 `tests/hooks.test.sh`. User-facing reference: `docs/hooks.md`.
 

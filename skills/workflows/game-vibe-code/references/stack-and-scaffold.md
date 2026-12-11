@@ -12,7 +12,7 @@ every agent, builds against the same APIs.
 | `three` | `0.187.0` (r187) | 2026-10-30 | ESM only; the `.min.js` builds are gone and `three.cjs` is a deprecation stub |
 | `@types/three` | `0.187.0` | 2026-10-30 | Matches r187 |
 | `vite` | `8.3.6` | 2026-11-05 | Vite 8 (2026-03-12) bundles with Rolldown only; needs Node 20.19+ or 22.12+ |
-| `create-vite` | `9.3.4` | 2026-11-05 | Supports `--no-interactive` and `--no-immediate` (agents cannot answer prompts) |
+| `typescript` | `7.0.2` | 2026-11-05 | The version create-vite 9.3.4's `vanilla-ts` template pins; the scaffold below writes that template's files directly |
 | `phaser` | `4.2.1` | 2026-07-09 | MIT; `import Phaser from 'phaser'` works since 4.1 |
 | `@dimforge/rapier3d-compat` | `0.21.0` | 2026-09-25 | About 3 MB of WASM; add only when you need real 3D physics |
 | `@dimforge/rapier2d-compat` | `0.21.0` | 2026-09-25 | 2D option when Arcade physics is not enough |
@@ -34,38 +34,90 @@ beginners (avoid the v4000 alpha); PixiJS 8.22.0 when you want a renderer, not a
 | "Already in Unity or Unreal" | Keep it; this loop works with their MCP integrations (see `docs/mcp-integrations.md` in the plugin) |
 | Tiny size cap or a 13 KB-style challenge | LittleJS |
 
-## Scaffold: 3D web (Three.js)
+## Scaffold: both web stacks
 
-Run from an empty folder (a folder containing only `.git` counts as empty for create-vite). Never
-pass `--overwrite`; it deletes existing files.
+Write the project files yourself; do not run `npm create vite`. After `/gameforge:game-start` the
+folder is not empty, and create-vite 9 then cancels without a prompt: it prints "Operation
+cancelled", writes nothing and exits 0 (`--overwrite` would delete your files instead). If
+`package.json` exists, only add what is missing below. Otherwise write these files, which are the
+create-vite 9.3.4 `vanilla-ts` template without its demo code:
+
+`package.json`
+
+```json
+{
+  "name": "game",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.3.6"
+  }
+}
+```
+
+`tsconfig.json`
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2023", "module": "esnext", "lib": ["ES2023", "DOM"], "types": ["vite/client"],
+    "skipLibCheck": true, "moduleResolution": "bundler", "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true, "moduleDetection": "force", "noEmit": true,
+    "noUnusedLocals": true, "noUnusedParameters": true, "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src"]
+}
+```
+
+`index.html`
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Game</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+```
+
+`src/style.css`: `html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }`,
+imported from `src/main.ts`. Merge `node_modules`, `dist` and `*.local` into the existing
+`.gitignore` instead of replacing it. Set `name` to the working title in kebab case.
+
+Then install the stack:
 
 ```bash
-npm create vite@9.3.4 . -- --template vanilla-ts --no-interactive --no-immediate
+# 3D web (Three.js)
 npm install three@0.187.0 lil-gui@0.21.0
 npm install -D @types/three@0.187.0 playwright@1.64.1
 npx playwright install chromium
-```
 
-Delete the template's demo files (`src/counter.ts`, `src/assets/`, everything in `src/main.ts`),
-keep `index.html` with its `<div id="app"></div>`, and replace `src/style.css` with
-`html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }` (import it from
-`main.ts`). Then add the scripts and config below.
-
-## Scaffold: 2D web (Phaser 4)
-
-```bash
-npm create vite@9.3.4 . -- --template vanilla-ts --no-interactive --no-immediate
+# 2D web (Phaser 4); Phaser's `parent: 'app'` mounts into `<div id="app"></div>`
 npm install phaser@4.2.1 lil-gui@0.21.0
 npm install -D playwright@1.64.1
 npx playwright install chromium
 ```
 
-Do the same template cleanup as for Three.js; Phaser's `parent: 'app'` mounts into the template's
-`<div id="app"></div>`.
+Check before going on: `npm run build` exits 0 and writes `dist/index.html`. A scaffold that did
+not happen fails here, not three steps later.
 
 ## `package.json` scripts (both web stacks)
 
-The vanilla-ts template already sets `"type": "module"` and `"build": "tsc && vite build"`, so the
+The `package.json` above already sets `"type": "module"` and `"build": "tsc && vite build"`, so the
 build doubles as a typecheck.
 
 ```json

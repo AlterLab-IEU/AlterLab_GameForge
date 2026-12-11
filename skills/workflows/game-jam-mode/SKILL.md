@@ -7,7 +7,7 @@ description: >
   "48 hours". Not for a build with no jam deadline (use game-vibe-code).
 argument-hint: "[jam name, duration, theme if announced]"
 effort: high
-allowed-tools: Read, Write, Edit, Glob, Grep, AskUserQuestion, WebFetch, Bash(git status *), Bash(git add *), Bash(git commit *), Bash(git log *), Bash(npm run *), Bash(npx playwright *), Bash(butler *), Bash(godot --headless *)
+allowed-tools: Read, Write, Edit, Glob, Grep, AskUserQuestion, WebFetch, Bash(git status *), Bash(git add *), Bash(git commit *), Bash(git log *), Bash(npm run *), Bash(npx playwright *), Bash(butler status *), Bash(butler validate *), Bash(godot --headless *)
 ---
 
 # AlterLab GameForge -- Game Jam Mode
@@ -177,7 +177,8 @@ Deliverable: a colored rectangle doing the one mechanic, **live as a draft build
 1. Project from the template; main scene; player placeholder.
 2. Core input working.
 3. Build and upload a draft web build now (`butler push dist <user>/<game>:html5` or the web
-   dashboard). Play it from the platform page, not localhost.
+   dashboard; Claude Code asks the user before each push, because it publishes). Play it from the
+   platform page, not localhost.
 4. Commit and push.
 5. Rule compliance that touches code goes in now (mandatory snippet, no loading screen, size budget).
 

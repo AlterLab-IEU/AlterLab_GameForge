@@ -7,7 +7,7 @@ description: >
   mechanic", "is this fun". Not for building a small shippable game (use game-vibe-code).
 argument-hint: "[question or mechanic to test]"
 effort: high
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git status *), Bash(git switch *), Bash(git branch *), Bash(mkdir *), Bash(npm create *), Bash(npm install *), Bash(npm run *), Bash(npx playwright *), Bash(godot --headless *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git status *), Bash(git switch -c *), Bash(mkdir *), Bash(npm create *), Bash(npm install *), Bash(npm run *), Bash(npx playwright *), Bash(godot --headless *)
 ---
 
 # AlterLab GameForge -- Hypothesis-Driven Prototyping

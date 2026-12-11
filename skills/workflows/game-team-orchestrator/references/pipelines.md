@@ -34,6 +34,16 @@ compaction and new sessions as long as the state file is current.
       "gate_result": "pass"
     },
     {
+      "id": "playtest",
+      "kind": "skill",
+      "skill": "game-playtest",
+      "status": "completed",
+      "output": "tests/playtests/2026-11-05-v1.0.0-rc1.md",
+      "findings": ["5 of 6 testers finished the first hour", "1 Major: tutorial skip loses the save slot"],
+      "gate": "no finding that players quit within the first minutes",
+      "gate_result": "pass"
+    },
+    {
       "id": "readiness-panel",
       "kind": "panel",
       "agents": ["gameforge:game-producer", "gameforge:game-qa-lead",

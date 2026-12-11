@@ -1,7 +1,7 @@
 {
   "name": "alterlab-gameforge",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "A full indie game studio for Claude Code: studio agents, workflows from idea to launch, engine specialists for Godot, Unity, Unreal, Three.js and 2D web, plus vibe-coding and AI-asset workflows",
   "author": "Cem Ipek <cem.ipek@ieu.edu.tr>",
   "license": "MIT",
@@ -36,6 +36,8 @@
     "validate": "python3 scripts/validate.py",
     "validate:verbose": "python3 scripts/validate.py --verbose",
     "test:hooks": "bash tests/hooks.test.sh",
-    "test": "python3 scripts/validate.py && bash tests/hooks.test.sh && claude plugin validate . --strict"
+    "test:mutation": "python3 tests/mutation.py",
+    "test:install": "bash tests/install-smoke.sh",
+    "test": "python3 scripts/validate.py && bash tests/hooks.test.sh && claude plugin validate . --strict && bash tests/install-smoke.sh"
   }
 }

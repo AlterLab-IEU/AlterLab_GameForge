@@ -4,8 +4,99 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-11
+
+A fix release from an audit of 3.0.0: every finding reproduced, fixed and covered by a test.
+Verified on Linux, macOS and Windows in CI, and on Windows 11 with Godot 4.7.2.
+
+### Security
+
+- **Hooks never leave the project through a symlink.** A cloned repository could ship
+  `production/session-state/active.md` as a symlink and have its target's first lines injected into
+  the session briefing, or point `recovery.json`, `compact-snapshot.md` or a log folder at a file
+  outside the project and have it overwritten. State files now go through helpers in
+  `hooks/lib/common.sh` that refuse symlinked folders, replace (never follow) a symlinked target,
+  and never append to a symlinked log; a symlinked state folder no longer opts a project in.
+- **Large binaries can no longer slip into history.** The commit guard measured the working copy
+  and trusted `.gitattributes`, and it ran before the command, so `git add -A && git commit` (how
+  agents usually commit), `git commit -a` and `git commit <path>` all passed with a raw 21 MB blob.
+  It now reads staged blob sizes from the index (a blob that large is never an LFS pointer), parses
+  the command (`hooks/lib/git-intent.awk`) to check the working-tree files it will stage first, and
+  asks before `--no-verify`. `/gameforge:game-start` installs the same check as a git `pre-commit`
+  hook (`hooks/git/large-files.sh`), so commits made outside Claude Code are covered too.
+  Its fix-it advice is `git add --renormalize <file>`, which works for a new file staged before
+  `git lfs track`; `git rm --cached` refuses that case. The copied guard is pinned to LF in the
+  project's `.gitattributes`, so a Windows teammate's checkout keeps working.
+- **Team starter permissions match their description.** `starters/claude-config/settings.json`
+  pre-approved `git switch` and `git branch` (which can discard work and delete branches) and
+  `git diff`/`log`/`show` (which can write files with `--output`) under a "read-only" label. It now
+  allows only `git add`, `git commit` and `git lfs track`/`ls-files` (Claude Code already runs
+  read-only git without a rule), asks before branch deletion, restores, tags and `--no-verify`, and
+  denies `git switch --discard-changes`/`-f` and `git checkout -f` next to `git reset --hard`.
+- **Publishing is never pre-approved.** `game-web-publish` and `game-jam-mode` pre-approved
+  `butler *`, which includes `butler push`; they now pre-approve only `butler status` and
+  `butler validate`. `game-prototype`, `game-sprint-plan` and `game-postmortem` narrow
+  `git switch`/`git branch`/`git tag` to the creating and listing forms they use.
+- **SECURITY.md lists every skill that runs code without asking.** Skills that may both edit files
+  and run project tools (tests, npm scripts, engine headless runs) can write code and run it; that
+  is how the build-and-test loops work. The list is complete and the validator keeps it so.
+
 ### Fixed
 
+- **Web scaffold after `/gameforge:game-start`.** `game-vibe-code` ran
+  `npm create vite@9.3.4 . --no-interactive`, which in a folder that already holds `.gameforge/`,
+  `production/` and `CLAUDE.md` prints "Operation cancelled", writes nothing and exits 0. The skill
+  now writes the four template files itself (Vite 8.3.6, TypeScript 7.0.2) and checks
+  `npm run build` before going on.
+- **Recovery notes are per session.** `stop-failure` wrote one shared `recovery.json`: a second
+  failure overwrote the first, and any new session consumed it. Notes are now
+  `production/session-state/recovery/<session_id>.json`; the failed session sees and archives its
+  own note on resume, other sessions list notes without consuming them, and notes older than seven
+  days are archived. Notes written by 3.0.0 are still shown once.
+- **Nested engine projects.** With the game in `godot/`, the briefing said "concept (empty
+  project)", routed no specialist and left `godot/.godot/` unprotected. Hooks now use `engine_path`
+  from `.gameforge/project.json` (written by `game-start`), else a single engine project one folder
+  down, else the configured `engine`; protected paths are relative to the engine folder.
+- **Release pipeline example.** The state-file example in the orchestrator's pipeline reference
+  skipped the mandatory playtest step that its own step table requires.
+- **Godot test hook timing.** The `TestHooks` autoload ran its physics tick before the game's, so
+  the snapshot after `--frames=N` showed state from tick N-1. It now sets
+  `process_physics_priority` to run last. Checked with Godot 4.7.2 on Windows: after
+  `--frames=300` the old hook reported 299 ticks of game state, the new one 300.
+- **Validator blind spots.** Five planted regressions passed every gate: a deleted subagent,
+  unscoped `Bash` in a YAML flow list (`[Read, Bash]`), a description without its "Not for"
+  boundary, a pipeline naming a skill that does not exist (references were never scanned) and a
+  disabled subagent cleanup (its test filtered out the warning it was meant to catch). The
+  validator now parses flow lists, rejects `Bash(*)` and malformed entries, scans `references/`,
+  checks `gameforge:<agent>` names and subagent/skill pairing, and checks the starter permissions.
+- **Hook test suite in hosted Claude Code sessions.** The parser-isolation shims looped forever
+  when `rm` on PATH was itself a wrapper that runs "the next rm on PATH"; tools other than the
+  shells now run with the caller's PATH.
+
+### Added
+
+- `tests/mutation.py`: plants 14 regressions one at a time and fails if the validator or the hook
+  suite misses one. Runs in CI.
+- `tests/install-smoke.sh`: fresh-profile install, Claude Code's own component inventory, and the
+  installed hooks in a Godot fixture. CI runs it with Claude Code 2.1.275 (the documented minimum)
+  and the latest release, instead of an unpinned latest only.
+- `engine_path` in `.gameforge/project.json`; `GF_TEST_PARSERS` to run the hook suite under one
+  parser.
+
+### Fixed (macOS)
+
+- **`validate-commit` parses under bash 3.2.** macOS runs hooks with `/bin/sh`, which is bash 3.2,
+  and bash 3.2 cannot parse a `case` inside `$( ... )`. The new pending-file check had one, so on a
+  Mac every `git commit` Claude ran failed with a syntax error. The check now lives in a function,
+  and `scripts/validate.py` rejects a `case` inside a command substitution in any hook.
+
+### Fixed (Windows)
+
+- **Symlink tests need real symlinks.** Git for Windows turns `ln -s` into a copy, so the new
+  symlink cases ran against plain files there. The suite now asks Git Bash for native symlinks and
+  skips those cases, visibly, where the system cannot make them.
+- **`*.awk` stays LF.** `.gitattributes` now pins `hooks/lib/git-intent.awk` to LF, which a
+  checkout with `core.autocrlf=true` otherwise turned to CRLF.
 - **Hooks on non-UTF-8 Windows.** The `python3` JSON parser in `hooks/lib/common.sh` now reads and
   writes UTF-8 bytes. Python before 3.15 decodes pipes with the Windows ANSI code page, so on a
   Turkish (cp1254) system a path or commit message containing `Ş` or `Ğ` made the parser print
@@ -17,7 +108,7 @@ All notable changes to AlterLab GameForge. Versions follow [Semantic Versioning]
 - **Hook test suite on Windows.** The parser-isolation PATH uses small exec scripts instead of
   symlinks, which Git for Windows copies, leaving `sh.exe` and `git.exe` without their DLLs. Test
   events reach `python3` on stdin, because MSYS rewrites `/tmp/...` arguments for native programs.
-  The suite now runs every case under the `jq`, `python3` and `sed` parsers (183 tests), and CI runs
+  The suite now runs every case under the `jq`, `python3` and `sed` parsers (298 tests), and CI runs
   the suite and the validator on Windows.
 
 ## [3.0.0] - 2026-11

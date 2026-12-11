@@ -39,9 +39,15 @@ overwriting it.
 
 - Declares the `alterlab-gameforge` marketplace and enables the `gameforge` plugin, so teammates who
   open the repository in Claude Code are prompted to install it.
-- Allows routine read-only git commands without prompts, asks before pushes, merges, rebases,
-  checkouts and stashes, and denies force-pushes, `git reset --hard`, `git clean`, `rm -rf`, `sudo`,
-  and reading `.env` files or signing keys.
+- Allows staging and committing (`git add`, `git commit`) and Git LFS tracking without prompts.
+  Read-only git commands (`status`, `log`, `diff`, `show`, listing branches) need no rule: Claude Code
+  runs its built-in read-only forms without asking, and an allow rule would also cover their writing
+  forms, such as `git diff --output=<file>`.
+- Asks before pushes, merges, rebases, checkouts, stashes, restores, tags, deleting or renaming
+  branches, and `git commit --no-verify`.
+- Denies force-pushes, `git reset --hard`, `git clean`, discarding work with `git switch
+  --discard-changes` / `-f` or `git checkout -f`, `rm -rf`, `sudo`, and reading `.env` files or
+  signing keys.
 
 Edit the lists to match how your team works.
 

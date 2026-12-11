@@ -166,6 +166,7 @@ Never use `@docs/...`; that import syntax only works in a CLAUDE.md.
    ```bash
    python3 scripts/validate.py
    bash tests/hooks.test.sh
+   python3 tests/mutation.py      # when you change a check or a hook
    claude plugin validate . --strict
    ```
 2. **Load your working copy** in Claude Code: `claude --plugin-dir /path/to/AlterLab_GameForge`.
@@ -174,7 +175,8 @@ Never use `@docs/...`; that import syntax only works in a CLAUDE.md.
 4. **Check the cost:** after installing locally, `claude plugin details gameforge` shows the always-on
    and on-invoke token cost of each skill.
 5. **Hooks:** add a case to `tests/hooks.test.sh` for any behaviour change. Hooks must parse under
-   `dash` and stay silent outside game projects.
+   `dash` and under bash 3.2 (macOS `/bin/sh`, so no `case` inside `$( ... )`), and stay silent
+   outside game projects.
 
 ---
 
@@ -182,6 +184,7 @@ Never use `@docs/...`; that import syntax only works in a CLAUDE.md.
 
 - [ ] `python3 scripts/validate.py` passes
 - [ ] `bash tests/hooks.test.sh` passes (if hooks changed)
+- [ ] `python3 tests/mutation.py` passes (if the validator, a hook or a test changed)
 - [ ] `claude plugin validate . --strict` passes
 - [ ] Tested with 3+ prompts in Claude Code via `--plugin-dir`
 - [ ] Versions, policies and claims about real games are sourced and dated

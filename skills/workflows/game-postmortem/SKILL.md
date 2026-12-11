@@ -7,7 +7,7 @@ description: >
   "project review", "what did we learn". Not for a single sprint (use game-retrospective).
 argument-hint: "[project, or milestone name such as alpha]"
 effort: high
-allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git log *), Bash(git rev-list *), Bash(git shortlog *), Bash(git tag *), Bash(gh issue list *), Bash(sort *), Bash(uniq *), Bash(head *)
+allowed-tools: Read, Glob, Grep, Write, Edit, AskUserQuestion, Bash(git log *), Bash(git rev-list *), Bash(git shortlog *), Bash(git tag -l *), Bash(gh issue list *), Bash(sort *), Bash(uniq *), Bash(head *)
 ---
 
 # AlterLab GameForge -- Project Post-Mortem

@@ -114,7 +114,7 @@ against a shared spec and current research, and the web and AI-agent paths are f
 | 🧠 | **Studio subagents** | The 11 roles run as parallel subagents with project memory; the orchestrator delegates to them for independent reviews |
 | 🔬 | **Every skill upgraded** | Late-2026 engines and tools, an AI-agent section per role, unsourced anecdotes removed, deep material moved to on-demand `references/` |
 | 🛡️ | **Hooks that work** | Rewritten, wired and tested: session briefings, compaction recovery, commit and Git LFS guards, engine-file protection. Silent outside game projects |
-| ✅ | **Real validation** | A plugin-aware validator, 183 hook tests on Linux, macOS and Windows, and `claude plugin validate --strict` in CI |
+| ✅ | **Real validation** | A plugin-aware validator, 298 hook tests on Linux, macOS and Windows, a mutation check that plants regressions to prove the gates catch them, and `claude plugin validate --strict` plus an install smoke test on the minimum and latest Claude Code |
 
 Full details: [CHANGELOG.md](CHANGELOG.md).
 
@@ -163,7 +163,7 @@ claude --plugin-dir ./AlterLab_GameForge
 ```
 
 This writes `.gameforge/project.json`, copies the right engine starter into `CLAUDE.md`, sets up
-Git LFS, and turns on GameForge's session briefings. From then on, plain language works:
+Git LFS with a pre-commit guard against raw large binaries, and turns on GameForge's session briefings. From then on, plain language works:
 "design the parry system", "why is my Godot export black on iOS", "plan the next sprint".
 
 > [!TIP]
@@ -367,13 +367,15 @@ Write your own: [docs/genre-pack-spec.md](docs/genre-pack-spec.md)
 
 ## ✅ Quality and Validation
 
-Every change runs three gates in CI:
+Every change runs five gates in CI:
 
 | Gate | Checks |
 |:---|:---|
-| `python3 scripts/validate.py` | Manifests and versions, documented frontmatter only, no unscoped `Bash` pre-approval, fork rules, size caps, every path and cross-skill reference resolves, doc links, counts quoted in docs |
-| `bash tests/hooks.test.sh` | 183 hook tests on Linux, macOS and Windows, every engine fixture, under `jq`, `python3` and the `sed` fallback |
-| `claude plugin validate . --strict` | Claude Code's own manifest and component validation |
+| `python3 scripts/validate.py` | Manifests and versions, documented frontmatter only, no unscoped `Bash` or `Bash(*)` pre-approval in any YAML form, a "Not for" boundary in every description, fork rules, size caps, every path and cross-skill reference resolves (references included), subagents pair with agent skills, skills that run code without asking match `SECURITY.md`, the team starter pre-approves no destructive git, doc links, counts quoted in docs |
+| `bash tests/hooks.test.sh` | 298 hook tests on Linux, macOS and Windows, every engine fixture, under `jq`, `python3` and the `sed` fallback: the large-file guard against the index and against `git add && git commit`, symlinked state files, per-session recovery, nested engine projects |
+| `python3 tests/mutation.py` | Plants 14 regressions one at a time (a deleted subagent, `Bash` in a flow list, a guard reading the working tree...) and fails if the two gates above miss any |
+| `claude plugin validate . --strict` | Claude Code's own manifest and component validation, on the minimum supported Claude Code (2.1.275) and the latest |
+| `bash tests/install-smoke.sh` | A fresh Claude Code profile installs the plugin, Claude Code reports every skill, agent and hook event, and the installed hooks brief a Godot fixture and block a raw large commit |
 
 Content is held to the [skill quality rubric](docs/skill-quality-rubric.md): versions and policies are
 dated and sourced, claims about real games are public record, code is correct for the versions it
